@@ -107,6 +107,52 @@ def _checks(app):
     return fallos
 
 
+def _checks_actualizacion(app, app_mod):
+    """El updater debe fallar cerrado (SEC-07) y no lanzar nada sin verificar.
+
+    Con `auto=True` no hay dialogo modal, asi que el smoke puede invocar
+    `_ejecutar` sin bloquearse. Un artefacto sin SHA256 verificable no debe
+    arrancar ningun instalador.
+    """
+    fallos = []
+
+    def comprobar(condicion, mensaje):
+        if not condicion:
+            fallos.append(mensaje)
+
+    lanzados = []
+    run_original = app_mod.subprocess.run
+    popen_original = app_mod.subprocess.Popen
+
+    def proceso_falso(*args, **kwargs):
+        lanzados.append(args)
+        raise AssertionError("no deberia lanzarse ningun instalador")
+
+    ventana = None
+    try:
+        app_mod.subprocess.run = proceso_falso
+        app_mod.subprocess.Popen = proceso_falso
+        ventana = app_mod.VentanaActualizacion(app, "9.9.9", {}, auto=True)
+        ventana._ejecutar(
+            os.path.join(app_mod.UPDATE_DIR, "artefacto-que-no-existe.deb"),
+            "linux", "",
+        )
+        ventana.update()
+    except Exception as exc:  # noqa: BLE001
+        fallos.append(f"la ventana de actualizacion fallo: {exc}")
+    finally:
+        app_mod.subprocess.run = run_original
+        app_mod.subprocess.Popen = popen_original
+        if ventana is not None:
+            try:
+                ventana.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+
+    comprobar(not lanzados, "se lanzo un instalador sin verificar la integridad")
+    return fallos
+
+
 def main():
     try:
         app_mod = _cargar_app()
@@ -121,6 +167,7 @@ def main():
         app = app_mod.App()
         app.update_idletasks()
         fallos = _checks(app)
+        fallos += _checks_actualizacion(app, app_mod)
     except Exception as exc:  # noqa: BLE001
         print(f"FALLO: excepcion durante el smoke: {exc}")
         traceback.print_exc()

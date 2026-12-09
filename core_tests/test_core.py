@@ -1663,6 +1663,78 @@ class TestComandoActualizacion:
         assert core.comando_actualizacion("/tmp/x", "desconocido") is None
 
 
+class TestPrepararComandoActualizacion:
+    """SEC-07 (falla cerrada) + SEC-06 (re-verificar en el momento de ejecutar).
+
+    El artefacto vive en un directorio escribible por el usuario y se instala
+    con privilegios (pkexec). Por eso la verificacion tiene que ser un gate,
+    no una comprobacion opcional, y tiene que repetirse justo antes de
+    ejecutar (entre la descarga y el `pkexec` hay un dialogo modal)."""
+
+    def test_sin_hash_no_devuelve_comando(self, tmp_path):
+        f = tmp_path / "app.deb"
+        f.write_bytes(b"contenido")
+        cmd, error = core.preparar_comando_actualizacion(str(f), "", "linux")
+        assert cmd is None
+        assert error, "debe explicar por que no instala"
+
+    def test_hash_incorrecto_no_devuelve_comando(self, tmp_path):
+        f = tmp_path / "app.deb"
+        f.write_bytes(b"contenido")
+        cmd, error = core.preparar_comando_actualizacion(str(f), "0" * 64, "linux")
+        assert cmd is None
+        assert "integridad" in error.lower() or "sha256" in error.lower()
+
+    def test_hash_correcto_devuelve_comando(self, tmp_path):
+        f = tmp_path / "app.deb"
+        f.write_bytes(b"contenido")
+        esperado = core.sha256_de_archivo(str(f))
+        cmd, error = core.preparar_comando_actualizacion(str(f), esperado, "linux")
+        assert cmd is not None, error
+        assert error == ""
+        assert cmd["args"], "debe traer la linea de comandos"
+
+    def test_archivo_inexistente_no_devuelve_comando(self, tmp_path):
+        cmd, error = core.preparar_comando_actualizacion(
+            str(tmp_path / "no-existe.deb"), "0" * 64, "linux")
+        assert cmd is None
+        assert error
+
+    def test_hash_fallido_elimina_el_artefacto(self, tmp_path):
+        f = tmp_path / "app.deb"
+        f.write_bytes(b"contenido")
+        core.preparar_comando_actualizacion(str(f), "0" * 64, "linux")
+        assert not f.exists(), "un artefacto que no verifica no debe quedar en disco"
+
+    def test_reverificar_detecta_el_cambio_de_archivo(self, tmp_path):
+        """SEC-06: si el archivo cambia entre descarga y ejecucion, no se instala."""
+        f = tmp_path / "app.deb"
+        f.write_bytes(b"original")
+        esperado = core.sha256_de_archivo(str(f))
+        f.write_bytes(b"manipulado")
+        cmd, error = core.preparar_comando_actualizacion(str(f), esperado, "linux")
+        assert cmd is None, "un artefacto modificado no debe llegar a instalarse"
+
+    def test_so_desconocido_no_devuelve_comando(self, tmp_path):
+        f = tmp_path / "app.deb"
+        f.write_bytes(b"contenido")
+        esperado = core.sha256_de_archivo(str(f))
+        cmd, error = core.preparar_comando_actualizacion(str(f), esperado, "desconocido")
+        assert cmd is None
+        assert error
+
+
+class TestLimpiezaActualizacion:
+    def test_limpiar_borra_el_artefacto(self, tmp_path):
+        f = tmp_path / "app.deb"
+        f.write_bytes(b"x")
+        core.limpiar_actualizacion(str(f))
+        assert not f.exists()
+
+    def test_limpiar_no_falla_si_no_existe(self, tmp_path):
+        core.limpiar_actualizacion(str(tmp_path / "no-existe.deb"))
+
+
 class TestDebeRevisarUpdate:
     def test_desactivado_no_revisa(self):
         prefs = {"actualizar_automaticamente": "desactivado", "ultima_revision_update": 0}

@@ -1306,6 +1306,47 @@ def comando_actualizacion(ruta_asset, so=None):
     return None
 
 
+def preparar_comando_actualizacion(ruta, esperado, so=None):
+    """Verifica la integridad del artefacto y devuelve el comando de instalacion.
+
+    **Falla cerrado (SEC-07)**: sin suma SHA256 conocida, o con una que no
+    coincide, NO se devuelve comando. Un artefacto sin verificar no se
+    instala — antes el camino "no hay SHA256SUMS" instalaba como root sin
+    avisar de nada.
+
+    **Re-verifica en el momento de instalar (SEC-06)**: el artefacto vive en
+    un directorio escribible por el usuario y se instala con privilegios
+    (`pkexec`). Entre la descarga y la ejecucion puede abrirse un dialogo
+    modal, asi que el hash se comprueba de nuevo justo antes de ejecutar.
+    Si no coincide, el artefacto se descarta.
+
+    Devuelve ``(cmd, error)``: ``cmd`` es None cuando no se puede instalar.
+    """
+    if not esperado:
+        return None, (
+            "No se pudo obtener la suma SHA256 de esta versión, así que no se puede "
+            "verificar su integridad. Se cancela la actualización; usa «Abrir página "
+            "de descarga» para instalarla manualmente."
+        )
+    if not ruta or not os.path.isfile(ruta):
+        return None, "El archivo de actualización ya no está disponible."
+    if not verificar_sha256(ruta, esperado):
+        _borrar_silencioso(ruta)
+        return None, (
+            "El archivo no pasó la verificación de integridad (SHA256). "
+            "Se descartó y no se va a instalar."
+        )
+    cmd = comando_actualizacion(ruta, so)
+    if not cmd:
+        return None, "No se pudo preparar la instalación para este sistema."
+    return cmd, ""
+
+
+def limpiar_actualizacion(ruta):
+    """Borra el artefacto descargado (tras instalar o tras fallar)."""
+    _borrar_silencioso(ruta)
+
+
 def debe_revisar_update(prefs, intervalo_horas=24, ahora=None):
     """Indica si conviene comprobar si hay una version nueva.
 

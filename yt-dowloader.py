@@ -34,7 +34,8 @@ from core import (
     descargar_asset,
     verificar_sha256,
     parsear_sha256sums,
-    comando_actualizacion,
+    preparar_comando_actualizacion,
+    limpiar_actualizacion,
     detectar_so,
     debe_revisar_update,
     debe_avisar,
@@ -1024,10 +1025,14 @@ class VentanaActualizacion(ctk.CTkToplevel):
                         esperado = parsear_sha256sums(f.read()).get(nombre, "")
                 except OSError:
                     esperado = ""
-        if sums and not esperado:
-            if not self._confirmar_sin_verificar():
-                self._ui(lambda: self._rehabilitar("No se verificó la integridad."))
-                return
+        if not esperado:
+            # SEC-07: sin suma no hay verificacion -> no se instala nada.
+            # Se corta antes de descargar (no tiene sentido bajar 50 MB para
+            # descartar el paquete despues).
+            self._ui(lambda: self._rehabilitar(
+                "No se pudo obtener la suma SHA256 de esta versión, así que no se "
+                "puede verificar su integridad. Se cancela la actualización."))
+            return
 
         def progreso(d, t):
             self._ui(lambda: self._actualizar_progreso(d, t))
@@ -1039,35 +1044,11 @@ class VentanaActualizacion(ctk.CTkToplevel):
             self._ui(lambda m=msg: self._rehabilitar(m))
             return
         if esperado and not verificar_sha256(ruta, esperado):
-            try:
-                os.remove(ruta)
-            except OSError:
-                pass
+            limpiar_actualizacion(ruta)
             self._ui(lambda: self._rehabilitar(
                 "El archivo no pasó la verificación de integridad (SHA256). Se descartó."))
             return
-        cmd = comando_actualizacion(ruta, so)
-        if not cmd:
-            self._ui(lambda: self._rehabilitar("No se pudo preparar la instalación."))
-            return
-        self._ui(lambda c=cmd: self._ejecutar(c, so, ruta))
-
-    def _confirmar_sin_verificar(self):
-        resultado = {"ok": False}
-        def preguntar():
-            resultado["ok"] = messagebox.askyesno(
-                "Sin verificación",
-                "No se pudo obtener la suma SHA256 de esta versión.\n\n"
-                "¿Deseas continuar sin verificar la integridad del archivo?")
-        self._ui(preguntar)
-        # esperar a que el usuario responda (solo hilo de descarga)
-        for _ in range(1200):
-            if self._cancel_flag.is_set():
-                return False
-            if resultado["ok"] or not self.winfo_exists():
-                break
-            time.sleep(0.1)
-        return resultado["ok"]
+        self._ui(lambda r=ruta, e=esperado: self._ejecutar(r, so, e))
 
     def _rehabilitar(self, mensaje):
         self._descargando = False
@@ -1078,20 +1059,39 @@ class VentanaActualizacion(ctk.CTkToplevel):
         except Exception:
             pass
 
-    def _ejecutar(self, cmd, so, ruta):
+    def _ejecutar(self, ruta, so, esperado):
+        """Prepara y lanza la instalacion.
+
+        SEC-06: el artefacto se verifica aqui y **otra vez despues** del
+        dialogo modal: entre la descarga y el `pkexec` el archivo vive en un
+        directorio escribible por el usuario, y el dialogo puede quedarse
+        abierto. Sin re-verificar, un archivo sustituido en esa ventana se
+        instalaria como root.
+        """
+        cmd, error = preparar_comando_actualizacion(ruta, esperado, so)
+        if not cmd:
+            self._rehabilitar(error or "No se pudo preparar la instalación.")
+            return
         self.progress.set(1.0)
         self._set_estado("Descarga y verificación completadas.")
         if not self.auto:
             if not messagebox.askyesno("Instalar actualización",
                                        f"{cmd['descripcion']}\n\n¿Continuar?"):
+                limpiar_actualizacion(ruta)
                 self._rehabilitar("Instalación cancelada.")
+                return
+            # Re-verificar: el dialogo deja una ventana en la que el archivo
+            # pudo cambiar.
+            cmd, error = preparar_comando_actualizacion(ruta, esperado, so)
+            if not cmd:
+                self._rehabilitar(error or "La verificación de integridad falló.")
                 return
         if so == "windows":
             self._instalar_windows(cmd, ruta)
         elif so == "macos":
             self._instalar_macos(ruta)
         else:
-            threading.Thread(target=self._instalar_linux, args=(cmd,), daemon=True).start()
+            threading.Thread(target=self._instalar_linux, args=(cmd, ruta), daemon=True).start()
 
     def _instalar_windows(self, cmd, ruta):
         try:
@@ -1104,15 +1104,20 @@ class VentanaActualizacion(ctk.CTkToplevel):
             with open(script, "w") as f:
                 f.write("@echo off\r\n")
                 f.write(f'start /wait "" "{ruta}" /S\r\n')
+                f.write(f'del "{ruta}"\r\n')
                 f.write(f'start "" "{exe_nuevo}"\r\n')
                 f.write('del "%~f0"\r\n')
             subprocess.Popen(["cmd", "/c", script],
                              creationflags=0x00000008 | 0x00000200, close_fds=True)
             self._salir_para_actualizar()
         except Exception as e:
+            limpiar_actualizacion(ruta)
             self._rehabilitar(f"No se pudo lanzar el instalador: {e}")
 
     def _instalar_macos(self, ruta):
+        # En macOS el .dmg NO se borra aqui: el usuario tiene que arrastrar la
+        # app desde el volumen montado. No hay elevacion de privilegios (se
+        # abre con `open`), asi que el riesgo de SEC-06 no aplica aqui.
         try:
             subprocess.Popen(["open", ruta])
         except Exception as e:
@@ -1125,12 +1130,16 @@ class VentanaActualizacion(ctk.CTkToplevel):
         self._cerrar()
         self._salir_para_actualizar()
 
-    def _instalar_linux(self, cmd):
+    def _instalar_linux(self, cmd, ruta):
         try:
             proc = subprocess.run(cmd["args"])
         except Exception as e:
+            limpiar_actualizacion(ruta)
             self._ui(lambda m=str(e): self._rehabilitar(f"No se pudo instalar: {m}"))
             return
+        # SEC-06: el artefacto no debe quedarse en disco para el siguiente
+        # ciclo (quien pueda escribir en el directorio podria sustituirlo).
+        limpiar_actualizacion(ruta)
         if proc.returncode == 0:
             self._ui(self._instalado_ok)
         else:
