@@ -115,7 +115,9 @@ jobs:
       # --- Windows: Installer + Portable ---
       - name: Build Windows installer (NSIS)
         if: runner.os == 'Windows'
-        run: makensis installer.nsi
+        # La version la pone el CI (DisplayVersion en "Apps y funciones"); sin
+        # este define el .exe mostraria 0.0.0.
+        run: makensis installer.nsi "/DDISPLAY_VERSION=${VERSION}"
 
       - name: Package Windows portable
         if: runner.os == 'Windows'

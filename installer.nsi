@@ -1,7 +1,14 @@
 ; NSIS Installer Script — YT-DownLoader del Jaeger
 ; Build with: makensis installer.nsi
+; La version la pasa el CI: makensis installer.nsi /DDISPLAY_VERSION=3.8.3
+; (sin ese define se usa el valor de respaldo de abajo, que hay que mantener
+;  actualizado a mano -> mejor compilar siempre con /DDISPLAY_VERSION).
 
 !include "MUI2.nsh"
+
+!ifndef DISPLAY_VERSION
+  !define DISPLAY_VERSION "0.0.0"
+!endif
 
 Name "YT-DownLoader del Jaeger"
 OutFile "YT-DownLoader-Jaeger-Setup.exe"
@@ -47,7 +54,7 @@ Section "Instalar"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-DownLoader" \
     "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-DownLoader" \
-    "DisplayVersion" "3.8.1"
+    "DisplayVersion" "${DISPLAY_VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-DownLoader" \
     "Publisher" "Rafael Reyes"
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-DownLoader" \

@@ -23,7 +23,7 @@ cae en silencio, no es un bug.
 # Ejecutar la app (el módulo tiene guiones: no se puede importar por nombre)
 .venv/bin/python yt-dowloader.py
 
-# Suite offline (lo que corre CI; 289 passed, 16 live deselected)
+# Suite offline (lo que corre CI; 304 passed, 16 live deselected)
 .venv/bin/python -m pytest -q
 
 # Un test / una clase / un -k
@@ -125,6 +125,19 @@ Deno es opcional y la app lo informa en Diagnóstico (`core.runtime_js_disponibl
   `es_error_cookies_descifrado()`: cerrar el navegador NO lo arregla; el reintento se limita a Gecko
   (`navegadores_para_reintento(..., solo_gecko=True)`).
 - **No se almacenan credenciales**, solo cookies vía `cookiesfrombrowser`.
+
+### Auto-update (falla cerrado)
+
+`core.preparar_comando_actualizacion(ruta, esperado, so)` → `(cmd, error)` es la **única** vía
+para obtener un comando de instalación:
+
+- **Sin SHA256 esperado no hay comando** — el update se cancela *antes de descargar*.
+- Si el hash no coincide, el artefacto se **borra** y no se instala.
+- `VentanaActualizacion._ejecutar` la llama **dos veces** (antes y después del `askyesno`
+  modal): el artefacto vive en un directorio escribible por el usuario durante ese diálogo.
+- El artefacto se borra tras instalar (`core.limpiar_actualizacion()`). En macOS **no** se
+  borra el `.dmg` (el usuario debe arrastrar la app y allí no hay elevación de privilegios).
+- No existe ruta "instalar sin verificar". No llames a `comando_actualizacion()` desde la UI.
 
 ### Cancelación
 
