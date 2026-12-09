@@ -335,6 +335,21 @@ def detectar_plataforma(url):
     return "Otra"
 
 
+def runtime_js_disponible():
+    """True si hay un runtime JavaScript que yt-dlp pueda usar (Deno).
+
+    Los clientes internos de YouTube (`web`, `tv`, `mweb`...) exigen un
+    runtime JS para resolver el challenge del sitio: sin el fallan con
+    "No video formats found". La app NO depende de ellos (usa clientes que no
+    lo requieren: `android_vr`, `ios_producer`, `visionos`), asi que esto es
+    informativo: si esta disponible mejora la cobertura de formatos.
+
+    yt-dlp detecta Deno en el PATH por su cuenta; solo lo comprobamos para
+    poder informarlo al usuario.
+    """
+    return bool(shutil.which("deno"))
+
+
 def es_youtube(url):
     return detectar_plataforma(url) == "YouTube"
 
@@ -729,9 +744,10 @@ def extraer_info_video(url, navegador=None):
     return None
 
 
-CLIENTES_FALLBACK_BOT = ["tv", "web_embedded", "android_vr", "ios"]
+CLIENTES_FALLBACK_BOT = ["android_vr", "ios_producer", "visionos", "android"]
 
 _IMPERSONACION_DISPONIBLE = None
+_IMPERSONACION_CACHE = {}
 
 
 def _impersonacion_disponible():
@@ -750,6 +766,46 @@ def _impersonacion_disponible():
         except Exception:
             _IMPERSONACION_DISPONIBLE = False
     return _IMPERSONACION_DISPONIBLE
+
+
+def _objetivo_impersonacion(nombre="chrome"):
+    """Devuelve el target de impersonacion que yt-dlp espera, o None.
+
+    yt-dlp NO acepta un string en ``impersonate``: exige un objeto
+    ``ImpersonateTarget`` (``yt_dlp.networking.impersonate``). Pasar
+    ``"chrome"`` lanza ``AssertionError`` DENTRO de ``YoutubeDL.__init__``;
+    como no es ``DownloadError``, la escalera anti-bot se lo traga en sus
+    ``except Exception`` y nunca llega a probar ningun cliente (fallo
+    silencioso).
+
+    Devuelve None cuando no se puede construir o el target no existe en la
+    libreria instalada: en ese caso se sigue sin impersonar (los clientes
+    de ``CLIENTES_FALLBACK_BOT`` funcionan igual).
+    """
+    if not _impersonacion_disponible():
+        return None
+    if nombre in _IMPERSONACION_CACHE:
+        return _IMPERSONACION_CACHE[nombre]
+    objetivo = None
+    try:
+        from yt_dlp.networking.impersonate import ImpersonateTarget
+        candidato = ImpersonateTarget.from_str(nombre)
+        # yt-dlp lanza UnsupportedRequest al construir YoutubeDL si el target
+        # no existe en la version instalada de curl_cffi: lo comprobamos aqui
+        # para no pasarle un target invalido (su error se clasificaria como
+        # "extractor" y enmascararia el fallo real).
+        ydl = yt_dlp.YoutubeDL({
+            "impersonate": candidato,
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+        })
+        ydl.close()
+        objetivo = candidato
+    except Exception:
+        objetivo = None
+    _IMPERSONACION_CACHE[nombre] = objetivo
+    return objetivo
 
 
 def _intentar_verificar(url, navegador, cancel_flag, impersonate=None, player_client=None):
@@ -817,10 +873,11 @@ def verificar_url(url, navegador=None, cancel_flag=None):
 def _intentos_fallback_verificacion(navegador, solo_gecko=False):
     intentos = []
     if not solo_gecko:
+        objetivo = _objetivo_impersonacion()
         for cliente in CLIENTES_FALLBACK_BOT:
             intento = {"navegador": navegador, "cliente": cliente}
-            if _impersonacion_disponible():
-                intento["impersonate"] = "chrome"
+            if objetivo is not None:
+                intento["impersonate"] = objetivo
             intentos.append(intento)
     for nav in navegadores_para_reintento(navegador or "", solo_gecko=solo_gecko):
         if nav == navegador:
@@ -1036,10 +1093,11 @@ def _descargar_fallback_bot(url, carpeta, modo, calidad, subtitulos, playlist,
 def _intentos_fallback_descarga(navegador, solo_gecko=False):
     intentos = []
     if not solo_gecko:
+        objetivo = _objetivo_impersonacion()
         for cliente in CLIENTES_FALLBACK_BOT:
             intento = {"navegador": navegador, "cliente": cliente}
-            if _impersonacion_disponible():
-                intento["impersonate"] = "chrome"
+            if objetivo is not None:
+                intento["impersonate"] = objetivo
             intentos.append(intento)
     for nav in navegadores_para_reintento(navegador or "", solo_gecko=solo_gecko):
         if nav == navegador:

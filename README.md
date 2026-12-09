@@ -44,7 +44,7 @@ python yt-dowloader.py
 ```
 
 **Requisitos del sistema:**
-- Python 3.8 o superior.
+- Python 3.11 o superior (yt-dlp exige 3.11+ desde su versión 2026.10).
 - `ffmpeg` instalado y en PATH (requerido para conversión a mp3 y muxing de mp4).
 - Linux: `sudo apt install python3-tk` si tkinter no viene incluido.
 - Linux (opcional, solo para usar la sesión del navegador de Chrome/Edge/Brave):
@@ -54,6 +54,11 @@ python yt-dowloader.py
   distro lo separa, `sudo apt install libsecret-1-0`.
   Firefox, Zen, Waterfox y LibreWolf **no** necesitan nada de esto (se leen sin
   cifrado del sistema y sin cerrar el navegador).
+- **Deno** (opcional): los clientes internos de yt-dlp para YouTube (`web`, `tv`,
+  `mweb`…) necesitan un runtime JavaScript para resolver el challenge del
+  sitio. La app usa clientes que **no** lo requieren (`android_vr`,
+  `ios_producer`, `visionos`), así que las descargas funcionan sin Deno; si lo
+  instalas, la app lo detecta y improve la cobertura de formatos.
 
 ## Actualizaciones automáticas
 

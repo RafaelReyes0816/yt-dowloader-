@@ -1,3 +1,7 @@
+# Motor de descarga. Probado con yt-dlp 2026.12.6.
+# >= 2026.8.19 tambien funciona (la app es compatible con ambas APIs de
+# impersonacion); el suelo se mantiene bajo para no romper a quien tenga
+# Python < 3.11 (yt-dlp >= 2026.10 exige Python 3.11+).
 yt-dlp[default,curl-cffi]>=2026.8.19
 customtkinter>=5.4.0
 Pillow>=10.0.0

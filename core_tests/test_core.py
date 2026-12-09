@@ -864,7 +864,7 @@ class TestIntentosFallbackSinImpersonate:
     def test_con_curl_cffi_mantiene_impersonate(self, monkeypatch):
         monkeypatch.setattr(core, "_impersonacion_disponible", lambda: True)
         intentos = core._intentos_fallback_verificacion("brave")
-        con_impersonate = [i for i in intentos if i.get("impersonate") == "chrome"]
+        con_impersonate = [i for i in intentos if i.get("impersonate")]
         assert len(con_impersonate) == len(CLIENTES_FALLBACK_BOT)
 
     def test_descarga_tambien_respete_la_disponibilidad(self, monkeypatch):
@@ -876,6 +876,78 @@ class TestIntentosFallbackSinImpersonate:
     def test_deteccion_usa_import_real(self, monkeypatch):
         # el modulo curl_cffi existe en el venv -> disponible True
         assert core._impersonacion_disponible() is True
+
+
+class TestImpersonateTargetValido:
+    """yt-dlp NO acepta un string en `impersonate`.
+
+    Espera un objeto `ImpersonateTarget` (yt_dlp.networking.impersonate).
+    Pasar 'chrome' lanza `AssertionError` DENTRO de `YoutubeDL.__init__`, que
+    NO es `DownloadError`: la escalera anti-bot lo traga en `except Exception`
+    y nunca llega a probar ningun cliente (fallo silencioso)."""
+
+    def test_impersonate_no_es_un_string(self):
+        for intento in core._intentos_fallback_verificacion("brave"):
+            valor = intento.get("impersonate")
+            if valor:
+                assert not isinstance(valor, str), (
+                    "impersonate debe ser un ImpersonateTarget, no un string"
+                )
+
+    def test_descarga_usa_el_mismo_tipo_de_target(self):
+        for intento in core._intentos_fallback_descarga("brave"):
+            valor = intento.get("impersonate")
+            if valor:
+                assert not isinstance(valor, str), (
+                    "impersonate debe ser un ImpersonateTarget, no un string"
+                )
+
+    def test_youtubedl_acepta_el_target_que_usa_la_app(self):
+        import yt_dlp
+        objetivo = core._objetivo_impersonacion()
+        assert objetivo is not None, "debe poder construir el target de impersonacion"
+        # Esto es exactamente lo que reventaba con el string 'chrome'.
+        ydl = yt_dlp.YoutubeDL({
+            "impersonate": objetivo,
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+        })
+        ydl.close()
+
+    def test_objetivo_es_none_si_yt_dlp_no_lo_tiene(self, monkeypatch):
+        import builtins
+        real_import = builtins.__import__
+
+        def import_falso(nombre, *args, **kwargs):
+            if nombre == "yt_dlp.networking.impersonate":
+                raise ImportError("sin ImpersonateTarget")
+            return real_import(nombre, *args, **kwargs)
+
+        monkeypatch.setattr(core, "_IMPERSONACION_CACHE", {})
+        monkeypatch.setattr(builtins, "__import__", import_falso)
+        assert core._objetivo_impersonacion() is None
+
+
+class TestRuntimeJsOpcional:
+    """Deno es opcional: los clientes que no lo requieren (android_vr,
+    ios_producer, visionos) son los que usa la escalera anti-bot."""
+
+    def test_devuelve_bool(self, monkeypatch):
+        monkeypatch.setattr(core.shutil, "which", lambda _n: "/usr/bin/deno")
+        assert core.runtime_js_disponible() is True
+        monkeypatch.setattr(core.shutil, "which", lambda _n: None)
+        assert core.runtime_js_disponible() is False
+
+    def test_es_opcional_para_la_escalera(self):
+        # ningun cliente de la escalera puede exigir runtime JS
+        from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
+        for cliente in CLIENTES_FALLBACK_BOT:
+            entrada = INNERTUBE_CLIENTS.get(cliente)
+            if entrada is not None:
+                assert not entrada.get("REQUIRE_JS_PLAYER"), (
+                    f"{cliente} requiere runtime JS: no debe estar en la escalera"
+                )
 
 
 class TestTiposCuenta:
@@ -983,7 +1055,10 @@ class TestFallbackBotSinCookies:
 
 class TestFallbackBot:
     def test_orden_clientes_fallback(self):
-        assert CLIENTES_FALLBACK_BOT == ["tv", "web_embedded", "android_vr", "ios"]
+        # `tv`, `web_embedded` e `ios` ya no resuelven con yt-dlp >= 2026.11
+        # (`web_embedded` fue depriorizado y `web` salio de los clientes por
+        # defecto). Verificado empiricamente contra los dos motores.
+        assert CLIENTES_FALLBACK_BOT == ["android_vr", "ios_producer", "visionos", "android"]
 
     def test_verificar_prueba_navegadores_tras_bot(self, monkeypatch):
         import core as core_mod
@@ -1021,15 +1096,20 @@ class TestFallbackBot:
 
         def fake_verificar(url, navegador, cancel_flag, impersonate=None, player_client=None):
             intentos.append((impersonate, player_client))
-            if player_client == "web_embedded":
+            if player_client == "ios_producer":
                 return {"title": "ok"}, None
             raise core_mod.yt_dlp.utils.DownloadError("Sign in to confirm you're not a bot")
 
         monkeypatch.setattr(core_mod, "_intentar_verificar", fake_verificar)
         r = verificar_url("https://youtu.be/x")
         assert r["info"] == {"title": "ok"}
-        assert ("chrome", "tv") in intentos
-        assert ("chrome", "web_embedded") in intentos
+        # el target de impersonacion llega como objeto, no como string
+        clientes = [c for _imp, c in intentos]
+        assert "android_vr" in clientes
+        assert "ios_producer" in clientes
+        for imp, _c in intentos:
+            if imp is not None:
+                assert not isinstance(imp, str)
 
     def test_cancel_flag_detiene_fallback(self, monkeypatch):
         import core as core_mod

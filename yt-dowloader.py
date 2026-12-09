@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-__version__ = "3.8.2"
+__version__ = "3.8.3"
 
 import os
 import subprocess
@@ -23,6 +23,7 @@ from core import (
     find_ffmpeg,
     detectar_plataforma,
     detectar_navegadores,
+    runtime_js_disponible,
     navegadores_cacheados,
     cargar_preferencias,
     guardar_preferencias,
@@ -638,6 +639,7 @@ class VentanaDiagnostico(ctk.CTkToplevel):
         self.checks["url"] = self._crear_check("url", "URL")
         self.checks["ffmpeg"] = self._crear_check("ffmpeg", "FFmpeg")
         self.checks["ytdlp"] = self._crear_check("ytdlp", "yt-dlp")
+        self.checks["runtime_js"] = self._crear_check("runtime_js", "Runtime JS")
         self.checks["navegador"] = self._crear_check("navegador", "Navegador")
         self.checks["acceso"] = self._crear_check("acceso", "Acceso al contenido")
 
@@ -748,6 +750,15 @@ class VentanaDiagnostico(ctk.CTkToplevel):
                 self._set("ytdlp", f"v{version}", COLORS["text.secondary"])
         except Exception:
             self._set("ytdlp", "ERROR · no disponible", COLORS["accent.error"])
+
+        # Deno es opcional: sin el, yt-dlp no puede usar los clientes internos
+        # de YouTube (web/tv/mweb). La app usa clientes que no lo necesitan,
+        # asi que esto solo informa de la cobertura de formatos.
+        if runtime_js_disponible():
+            self._set("runtime_js", "OK · deno detectado", COLORS["accent.success"])
+        else:
+            self._set("runtime_js", "Opcional · no detectado (deno)",
+                      COLORS["text.secondary"])
 
         navegadores = detectar_navegadores()
         if navegadores:
