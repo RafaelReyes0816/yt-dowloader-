@@ -11,3 +11,5 @@ __pycache__/
 venv/
 .venv/
 Mi_musica/
+# Auditoria de seguridad: solo en local, el repo es publico.
+SEGURIDAD.md

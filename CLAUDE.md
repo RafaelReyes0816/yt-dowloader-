@@ -195,13 +195,15 @@ destino de descargas `~/Downloads/Mi_musica` (pref `carpeta`, creado en runtime 
 **CI no puede cazar bugs de descarga real** — siempre verifica a mano un mp3 y un mp4 reales y espera
 `h264/avc1` + `aac` en el mp4.
 
-## Pendientes de seguridad (auditoría 2026-09-14)
+## Seguridad
 
-- **SEC-03** — anclar `PLATFORM_REGEX` / `extraer_url_completa` al host real; hoy el matching por subcadena
-  acepta `youtube.com.evil.example`.
-- **SEC-04** — `os.chmod(CONFIG_FILE, 0o600)` al guardar preferencias (la validación de que `saved` sea dict
-  al cargar **ya está hecha** en `cargar_preferencias`).
-- SEC-05 (`cookiesfrombrowser`) no requiere cambio.
+Se aplicó una revisión de seguridad (2026-09-14 y 2026-12-09). La última tanda (v3.8.3) reforzó
+el auto-update: verifica el SHA256, **falla cerrado** (no instala nada que no pueda verificar),
+re-verifica justo antes de instalar con privilegios y borra el artefacto después.
+
+Los hallazgos concretos, su severidad y los puntos que quedan abiertos están en **`SEGURIDAD.md`**,
+un fichero **local y sin trackear** (el repo es público, así que está en `.gitignore` a propósito).
+Léelo antes de tocar el updater, el manejo de URLs o el fichero de preferencias.
 
 ## Quirks de CustomTkinter 6.0.0 (te van a morder)
 
